@@ -41,16 +41,16 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          mapfile -t apk_files < <(printf '%s\n' presentation/build/outputs/apk/debug/QUIK-v*-debug.apk)
+          mapfile -t apk_files < <(printf '%s\n' presentation/build/outputs/apk/debug/Majic-SMS-v*-debug.apk)
           if [[ "${#apk_files[@]}" -eq 0 ]]; then
-            echo "No APK found matching QUIK-v*-debug.apk" >&2
+            echo "No APK found matching Majic-SMS-v*-debug.apk" >&2
             exit 1
           fi
           if [[ "${#apk_files[@]}" -gt 1 ]]; then
             echo "Multiple APKs found: ${apk_files[*]}" >&2
             exit 1
           fi
-          mv "${apk_files[0]}" presentation/build/outputs/apk/debug/QUIK-debug.apk
+          mv "${apk_files[0]}" presentation/build/outputs/apk/debug/Majic-SMS-debug.apk
 
       - name: Remove previous debug prereleases
         env:
@@ -69,11 +69,11 @@ jobs:
           set -euo pipefail
           tag="debug-build-${{ github.run_number }}"
           gh release create "$tag" \
-            presentation/build/outputs/apk/debug/QUIK-debug.apk \
+            presentation/build/outputs/apk/debug/Majic-SMS-debug.apk \
             --prerelease \
             --title "Debug build ${{ github.run_number }}" \
             --notes "Automated debug build from \`${{ github.sha }}\` for testing.
 
-          Installs as \`dev.octoshrimpy.quik.debug\` (app name \"QUIK-Debug\") alongside the release app.
+          Installs as \`dev.octoshrimpy.quik.debug\` (app name \"Majic SMS\") alongside the release app.
 
           In Obtainium, add \`https://github.com/${{ github.repository }}\` and enable \"Include prereleases\"."

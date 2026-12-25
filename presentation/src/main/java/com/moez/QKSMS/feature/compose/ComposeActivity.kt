@@ -260,6 +260,9 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             binding.messageList.adapter = messageAdapter
 
             binding.messageAttachments.adapter = composeAttachmentAdapter
+            // Attachment previews are added/removed explicitly; keep the hidden strip from
+            // retaining a removed thumbnail if it is ever briefly shown again.
+            binding.messageAttachments.itemAnimator = null
 
             binding.message.supportsInputContent = true
 
@@ -531,7 +534,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         binding.scheduledGroup.isVisible = state.scheduled != 0L
         binding.scheduledTime.text = dateFormatter.getScheduledTimestamp(state.scheduled)
 
-        binding.messageAttachments.setVisible(state.attachments.isNotEmpty())
+        binding.messageAttachments.setVisible(!state.loading && state.attachments.isNotEmpty())
         composeAttachmentAdapter.data = state.attachments
 
         binding.attach.animate().rotation(if (state.attaching) 135f else 0f).start()
@@ -557,7 +560,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         binding.audioMsgBackground.isVisible = state.audioMsgRecording
 
         binding.counter.text = state.remaining
-        binding.counter.setVisible(binding.counter.text.isNotBlank())
+        binding.counter.setVisible(!state.loading && binding.counter.text.isNotBlank())
 
         binding.sim.setVisible(state.subscription != null)
         binding.sim.contentDescription = getString(R.string.compose_sim_cd, state.subscription?.displayName)
@@ -572,6 +575,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         // hide controls that allow constructing a reply and inform user no valid recipients
         if (!state.editingMode && (state.validRecipientNumbers == 0)) {
             binding.composeBar.visibility = View.GONE
+            binding.messageAttachments.visibility = View.GONE
+            binding.counter.visibility = View.GONE
             binding.sim.visibility = View.GONE
             binding.recordAudioMsg.visibility = View.GONE
             binding.noValidRecipients.visibility = View.VISIBLE
