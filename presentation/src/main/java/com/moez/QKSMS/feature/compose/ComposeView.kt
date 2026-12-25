@@ -36,8 +36,6 @@ interface ComposeView : QkView<ComposeState> {
     companion object {
         const val SELECT_CONTACT_REQUEST_CODE = 0
         const val TAKE_PHOTOS_REQUEST_CODE = 1
-        const val ATTACH_CONTACT_REQUEST_CODE = 3
-        const val ATTACH_FILE_REQUEST_CODE = 4
         const val SPEECH_RECOGNITION_REQUEST_CODE = 5
 
         const val CAMERA_DESTINATION_KEY = "camera_destination"
@@ -72,7 +70,6 @@ interface ComposeView : QkView<ComposeState> {
     val scheduleCancelIntent: Observable<*>
     val changeSimIntent: Observable<*>
     val sendIntent: Observable<Unit>
-    val viewQksmsPlusIntent: Subject<Unit>
     val backPressedIntent: Observable<Unit>
     val confirmDeleteIntent: Observable<List<Long>>
     val clearCurrentMessageIntent: Subject<Boolean>
@@ -107,13 +104,13 @@ interface ComposeView : QkView<ComposeState> {
     fun themeChanged()
     fun showKeyboard()
     fun requestCamera()
-    fun requestGallery(mimeType: String, requestCode: Int)
+    fun requestGallery()
+    fun requestFilePicker()
     fun requestDatePicker()
     fun requestContact()
     fun setDraft(draft: String)
     fun scrollToMessage(id: Long)
-    fun showQksmsPlusSnackbar(@StringRes message: Int)
-    fun showDeleteDialog( messages: List<Long>)
+    fun showDeleteDialog(messages: List<Long>)
     fun showClearCurrentMessageDialog()
     fun showReactionsDialog(reactions: List<String>)
     fun startSpeechRecognition()

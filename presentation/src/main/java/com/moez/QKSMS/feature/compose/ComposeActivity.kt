@@ -33,7 +33,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -55,6 +54,8 @@ import android.widget.PopupWindow
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.app.ActivityCompat
@@ -156,8 +157,12 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     override val scheduleSelectedIntent: Subject<Long> = PublishSubject.create()
     override val changeSimIntent by lazy { binding.sim.clicks() }
     override val scheduleCancelIntent by lazy { binding.scheduledCancel.clicks() }
-    override val sendIntent by lazy {  Observable.merge(binding.send.clicks(), binding.scheduledSend.clicks()) }
-    override val viewQksmsPlusIntent: Subject<Unit> = PublishSubject.create()
+    override val sendIntent by lazy {
+        Observable.merge(
+            binding.send.clicks(),
+            binding.scheduledSend.clicks()
+        )
+    }
     override val backPressedIntent: Subject<Unit> = PublishSubject.create()
     override val confirmDeleteIntent: Subject<List<Long>> = PublishSubject.create()
     override val clearCurrentMessageIntent: Subject<Boolean> = PublishSubject.create()
@@ -186,6 +191,40 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     private val viewModel by lazy { ViewModelProviders.of(this, viewModelFactory)[ComposeViewModel::class.java] }
 
     private var cameraDestination: Uri? = null
+
+    private val pickMedia = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
+        uris.forEach(attachAnyFileSelectedIntent::onNext)
+    }
+
+    private val pickFilesWithDocsUI = registerForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        uris.forEach(attachAnyFileSelectedIntent::onNext)
+    }
+
+    private val pickFilesWithChooser = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val data = result.data ?: return@registerForActivityResult
+
+            val uris = data.clipData?.let { clipData ->
+                (0 until clipData.itemCount).mapNotNull { clipData.getItemAt(it).uri }
+            } ?: listOfNotNull(data.data)
+
+            uris.forEach { uri ->
+                attachAnyFileSelectedIntent.onNext(uri)
+            }
+        }
+    }
+
+    private val pickContact = registerForActivityResult(
+        ActivityResultContracts.PickContact()
+    ) { uri ->
+        uri?.let { contactSelectedIntent.onNext(it) }
+    }
 
     private fun getSeekBarUpdater(): ObservableSubscribeProxy<Long> {
         return Observable.interval(500, TimeUnit.MILLISECONDS)
@@ -642,10 +681,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     }
 
     override fun requestContact() {
-        val intent = Intent(Intent.ACTION_PICK)
-            .setType(ContactsContract.Contacts.CONTENT_TYPE)
-
-        startActivityForResult(Intent.createChooser(intent, null), ComposeView.ATTACH_CONTACT_REQUEST_CODE)
+        pickContact.launch(null)
     }
 
     override fun showContacts(sharing: Boolean, chips: List<Recipient>) {
@@ -690,14 +726,29 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         startActivityForResult(Intent.createChooser(intent, null), ComposeView.TAKE_PHOTOS_REQUEST_CODE)
     }
 
-    override fun requestGallery(mimeType: String, requestCode: Int) {
-        val intent = Intent(Intent.ACTION_PICK)
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            .addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            .putExtra(Intent.EXTRA_LOCAL_ONLY, false)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            .setType(mimeType)
-        startActivityForResult(Intent.createChooser(intent, null), requestCode)
+    override fun requestGallery() {
+        // TODO: Use https://developer.android.com/reference/androidx/activity/result/contract/ActivityResultContracts.PickVisualMedia.DefaultTab.AlbumsTab
+        //  here to make it clearer that videos can be selected as well.
+        pickMedia.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+        )
+    }
+
+    override fun requestFilePicker() {
+        // On older Android versions, let's still use the older method of creating a chooser,
+        // and allowing the user to pick which file they would like.
+        // On Android 17 however, we must use Documents UI, so let's do it properly.
+        if (Build.VERSION.SDK_INT >= 37) {
+            pickFilesWithDocsUI.launch("*/*")
+        } else {
+            val intent = Intent(Intent.ACTION_GET_CONTENT)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                .addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, false)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .setType("*/*")
+            pickFilesWithChooser.launch(Intent.createChooser(intent, null))
+        }
     }
 
     override fun setDraft(draft: String) {
@@ -712,13 +763,6 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             ?.let(binding.messageList::scrollToPosition)
     }
 
-    override fun showQksmsPlusSnackbar(message: Int) {
-        Snackbar.make(binding.contentView, message, Snackbar.LENGTH_LONG).run {
-            setAction(R.string.button_more) { viewQksmsPlusIntent.onNext(Unit) }
-            setActionTextColor(colors.theme().theme)
-            show()
-        }
-    }
 
     override fun showDeleteDialog(messages: List<Long>) {
         val count = messages.size
@@ -1002,18 +1046,6 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
             ComposeView.TAKE_PHOTOS_REQUEST_CODE -> {
                 cameraDestination?.let(attachAnyFileSelectedIntent::onNext)
-            }
-
-            ComposeView.ATTACH_FILE_REQUEST_CODE -> {
-                data?.clipData?.itemCount
-                    ?.let { count -> 0 until count }
-                    ?.mapNotNull { i -> data.clipData?.getItemAt(i)?.uri }
-                    ?.forEach(attachAnyFileSelectedIntent::onNext)
-                    ?: data?.data?.let(attachAnyFileSelectedIntent::onNext)
-            }
-
-            ComposeView.ATTACH_CONTACT_REQUEST_CODE -> {
-                data?.data?.let(contactSelectedIntent::onNext)
             }
 
             ComposeView.SPEECH_RECOGNITION_REQUEST_CODE -> {

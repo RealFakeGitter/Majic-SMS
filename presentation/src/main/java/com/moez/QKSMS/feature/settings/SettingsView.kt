@@ -25,7 +25,6 @@ import io.reactivex.Observable
 interface SettingsView : QkViewContract<SettingsState> {
     fun preferenceClicks(): Observable<PreferenceView>
     fun aboutLongClicks(): Observable<*>
-    fun viewQksmsPlusClicks(): Observable<*>
     fun nightModeSelected(): Observable<Int>
     fun nightStartSelected(): Observable<Pair<Int, Int>>
     fun nightEndSelected(): Observable<Pair<Int, Int>>
@@ -38,7 +37,6 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun reactionFormatSelected(): Observable<Int>
     fun reactionRecentsSelected(): Observable<Int>
 
-    fun showQksmsPlusSnackbar()
     fun showNightModeDialog()
     fun showStartTimePicker(hour: Int, minute: Int)
     fun showEndTimePicker(hour: Int, minute: Int)

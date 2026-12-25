@@ -31,7 +31,12 @@ data class ParsedEmojiReaction(
 interface EmojiReactionRepository {
     fun parseEmojiReaction(body: String): ParsedEmojiReaction?
 
-    fun findTargetMessage(threadId: Long, originalMessageText: String, realm: Realm): Message?
+    fun findTargetMessage(
+        threadId: Long,
+        originalMessageText: String,
+        realm: Realm,
+        reactionDate: Long?,
+    ): Message?
 
     /**
      * Builds the text body of an outgoing reaction message in the given wire [format], so that
