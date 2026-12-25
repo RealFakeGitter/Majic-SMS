@@ -10,9 +10,15 @@ data class EmojiSearchEntry(
     val shortNames: String,
     val searchText: String
 ) {
-    val normalizedName: String = normalize(name)
-    val normalizedShortNames: String = normalize(shortNames)
+    val normalizedName: String = normalizeEmojiSearchText(name)
+    val normalizedShortNames: String = normalizeEmojiSearchText(shortNames)
 }
+
+private fun normalizeEmojiSearchText(text: String): String =
+    text.lowercase(Locale.ROOT)
+        .replace('_', ' ')
+        .replace('-', ' ')
+        .replace(':', ' ')
 
 /**
  * Offline emoji keyword search backed by the bundled emoji_search.json asset.
@@ -43,7 +49,7 @@ object EmojiSearch {
                             emoji = emoji,
                             name = name,
                             shortNames = shortNames,
-                            searchText = normalize("$shortNames $name $keywords")
+                            searchText = normalizeEmojiSearchText("$shortNames $name $keywords")
                         )
                     )
                 }
@@ -55,7 +61,7 @@ object EmojiSearch {
 
     fun search(context: Context, query: String): List<EmojiSearchEntry> {
         val entries = load(context)
-        val normalized = normalize(query).trim()
+        val normalized = normalizeEmojiSearchText(query).trim()
         if (normalized.isEmpty()) return entries
 
         val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -78,9 +84,4 @@ object EmojiSearch {
             .map { it.first }
     }
 
-    private fun normalize(text: String): String =
-        text.lowercase(Locale.ROOT)
-            .replace('_', ' ')
-            .replace('-', ' ')
-            .replace(':', ' ')
 }
