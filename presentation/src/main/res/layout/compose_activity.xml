@@ -168,7 +168,7 @@
         android:id="@+id/composeBar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        app:constraint_referenced_ids="messageBackground,attach,message" />
+        app:constraint_referenced_ids="messageBackground,attach,message,gif" />
 
     <View
         android:id="@+id/composeDivider"
@@ -293,6 +293,18 @@
     </dev.octoshrimpy.quik.common.widget.QkEditText>
 
     <ImageView
+        android:id="@+id/gif"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/compose_gif_cd"
+        android:padding="10dp"
+        android:src="@drawable/ic_gif_black_24dp"
+        app:layout_constraintBottom_toBottomOf="@id/messageBackground"
+        app:layout_constraintEnd_toEndOf="@id/messageBackground"
+        app:tint="?android:attr/textColorSecondary" />
+
+    <ImageView
         android:id="@+id/sim"
         android:layout_width="44dp"
         android:layout_height="44dp"
@@ -302,7 +314,7 @@
         android:src="@drawable/ic_sim_card_black_24dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/messageBackground"
-        app:layout_constraintEnd_toEndOf="@id/messageBackground"
+        app:layout_constraintEnd_toStartOf="@id/gif"
         app:tint="?android:attr/textColorPrimary" />
 
     <dev.octoshrimpy.quik.common.widget.QkTextView

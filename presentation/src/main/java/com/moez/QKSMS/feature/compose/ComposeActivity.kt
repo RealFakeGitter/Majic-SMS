@@ -32,10 +32,14 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.text.Editable
+import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.view.ContextMenu
 import android.view.DragEvent.ACTION_DRAG_ENDED
@@ -44,11 +48,10 @@ import android.view.DragEvent.ACTION_DROP
 import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.FrameLayout
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.SeekBar
@@ -61,9 +64,9 @@ import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
-import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProviders
+import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.flexbox.FlexboxLayoutManager
 import com.google.android.material.snackbar.Snackbar
@@ -96,12 +99,15 @@ import dev.octoshrimpy.quik.feature.contacts.ContactsActivity
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.model.MmsPart
 import dev.octoshrimpy.quik.model.Recipient
+import dev.octoshrimpy.quik.util.FileUtils
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
 import io.reactivex.schedulers.Schedulers
 import dev.octoshrimpy.quik.databinding.ComposeActivityBinding
+import dev.octoshrimpy.quik.databinding.DialogEmojiSearchBinding
+import dev.octoshrimpy.quik.databinding.DialogGifSearchBinding
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import java.text.SimpleDateFormat
@@ -126,6 +132,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
     // the currently-showing floating emoji reaction picker, if any
     private var reactionPopup: PopupWindow? = null
+    // full-screen GIF search dialog, dismissed when the activity pauses
+    private var gifPickerDialog: Dialog? = null
     // the media part view last long-pressed, used to anchor the reaction picker for media messages
     private var partContextMenuAnchor: View? = null
 
@@ -266,12 +274,15 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
             binding.message.supportsInputContent = true
 
+            binding.gif.setOnClickListener { showGifPicker() }
+
             theme
                 .doOnNext {
                     binding.loading.setTint(it.theme)
 
                     // entire attach menu
                     binding.attach.setBackgroundTint(it.theme); binding.attach.setTint(it.textPrimary)
+                    binding.gif.setTint(it.textSecondary)
                     binding.contact.setBackgroundTint(it.theme); binding.contact.setTint(it.textPrimary)
                     binding.contactLabel.setBackgroundTint(it.theme); binding.contactLabel.setTint(it.textPrimary)
                     binding.schedule.setBackgroundTint(it.theme); binding.schedule.setTint(it.textPrimary)
@@ -459,6 +470,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         // avoid leaking the reaction picker window if we're backgrounded while it's open
         reactionPopup?.dismiss()
         reactionPopup = null
+        gifPickerDialog?.dismiss()
+        gifPickerDialog = null
     }
 
     override fun onDestroy() {
@@ -923,75 +936,206 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     }
 
     private fun promptForCustomEmoji(messageId: Long) {
-        // Show a full emoji grid picker (categorised, tracks its own recents) rather than relying on
-        // the system keyboard's emoji tab, which can't be opened programmatically. EmojiPickerView
-        // needs a Material3 theme for its colours, and a plain fixed-height dialog (rather than a
-        // bottom sheet) gives its internal grid an unambiguous bounded viewport so it scrolls.
-        val dialog = Dialog(this, R.style.ReactionEmojiPickerTheme)
-        val drawerHeight = (resources.displayMetrics.heightPixels * 0.7).toInt()
-
-        val picker = EmojiPickerView(dialog.context).apply {
-            // opaque surface background since the window itself is transparent
-            setBackgroundColor(dialog.context.resolveThemeColor(com.google.android.material.R.attr.colorSurface))
-            setOnEmojiPickedListener { item ->
-                reactionSelectedIntent.onNext(messageId to item.emoji)
-                rememberRecentEmoji(item.emoji)
-                dialog.dismiss()
-            }
-        }
-
-        // Full-screen root: a dim scrim with the drawer pinned to the bottom. A gesture that begins
-        // above the drawer is captured here (so it dismisses even if it travels down into the
-        // drawer), while a gesture that begins inside the drawer falls through to the grid so it
-        // scrolls.
-        val root = object : FrameLayout(dialog.context) {
-            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
-                ev.actionMasked == MotionEvent.ACTION_DOWN && ev.y < picker.top
-
-            override fun onTouchEvent(ev: MotionEvent): Boolean {
-                if (ev.actionMasked == MotionEvent.ACTION_UP) dialog.dismiss()
-                return true
-            }
-        }.apply {
-            setBackgroundColor(0x80000000.toInt())
-            addView(
-                picker,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, drawerHeight, Gravity.BOTTOM
-                )
-            )
-        }
-
+        val dialog = Dialog(this, R.style.FullscreenPickerTheme)
+        val dialogBinding = DialogEmojiSearchBinding.inflate(layoutInflater)
         dialog.setContentView(
-            root,
+            dialogBinding.root,
             ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+
+        val adapter = EmojiGridAdapter { emoji ->
+            reactionSelectedIntent.onNext(messageId to emoji)
+            rememberRecentEmoji(emoji)
+            dialog.dismiss()
+        }
+        val spanCount = (resources.displayMetrics.widthPixels / 48.dpToPx(this)).coerceIn(5, 10)
+        dialogBinding.emojiGrid.layoutManager = GridLayoutManager(this, spanCount)
+        dialogBinding.emojiGrid.adapter = adapter
+        adapter.items = EmojiSearch.load(this)
+
+        dialogBinding.emojiSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val results = EmojiSearch.search(
+                    this@ComposeActivity,
+                    s?.toString().orEmpty()
+                )
+                adapter.items = results
+                dialogBinding.emojiEmpty.isVisible = results.isEmpty()
+            }
+        })
+
+        showFullscreenPickerDialog(dialog) {
+            dialogBinding.emojiSearch.requestFocus()
+            dialogBinding.emojiSearch.showKeyboard()
+        }
+    }
+
+    private fun showGifPicker() {
+        gifPickerDialog?.dismiss()
+
+        val dialog = Dialog(this, R.style.FullscreenPickerTheme)
+        gifPickerDialog = dialog
+        val dialogBinding = DialogGifSearchBinding.inflate(layoutInflater)
+        dialog.setContentView(
+            dialogBinding.root,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        dialogBinding.gifGrid.layoutManager = GridLayoutManager(this, 2)
+
+        val handler = Handler(Looper.getMainLooper())
+        var generation = 0
+        var downloading = false
+
+        val gifAdapter = GifGridAdapter { gif ->
+            if (!downloading) {
+                downloading = true
+                dialogBinding.gifProgress.isVisible = true
+                dialogBinding.gifStatus.text = getString(R.string.gif_downloading)
+                dialogBinding.gifStatus.isVisible = true
+                Thread {
+                    val result = runCatching { GifSearch.download(gif.gifUrl) }
+                    runOnUiThread {
+                        downloading = false
+                        if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        result.onSuccess { bytes ->
+                            val filename = "gif_${System.currentTimeMillis()}.gif"
+                            val (uri, error) = FileUtils.createAndWrite(
+                                applicationContext,
+                                FileUtils.Location.Cache,
+                                filename,
+                                "image/gif",
+                                bytes
+                            )
+                            if (error != null || uri == Uri.EMPTY) {
+                                dialogBinding.gifProgress.isVisible = false
+                                dialogBinding.gifStatus.text = getString(R.string.gif_attach_failed)
+                                dialogBinding.gifStatus.isVisible = true
+                            } else {
+                                dialog.dismiss()
+                                attachAnyFileSelectedIntent.onNext(uri)
+                            }
+                        }.onFailure {
+                            dialogBinding.gifProgress.isVisible = false
+                            dialogBinding.gifStatus.text = getString(R.string.gif_attach_failed)
+                            dialogBinding.gifStatus.isVisible = true
+                        }
+                    }
+                }.start()
+            }
+        }
+        fun searchGifs(query: String) {
+            val requestId = ++generation
+            dialogBinding.gifProgress.isVisible = true
+            dialogBinding.gifStatus.isVisible = false
+            Thread {
+                val result = runCatching { GifSearch.search(query) }
+                runOnUiThread {
+                    if (!dialog.isShowing || requestId != generation) return@runOnUiThread
+                    dialogBinding.gifProgress.isVisible = false
+                    result.onSuccess { gifs ->
+                        gifAdapter.items = gifs
+                        if (gifs.isEmpty()) {
+                            dialogBinding.gifStatus.text = getString(R.string.gif_search_empty)
+                            dialogBinding.gifStatus.isVisible = true
+                        }
+                    }.onFailure {
+                        gifAdapter.items = emptyList()
+                        dialogBinding.gifStatus.text = getString(R.string.gif_search_error)
+                        dialogBinding.gifStatus.isVisible = true
+                    }
+                }
+            }.start()
+        }
+
+        dialogBinding.gifGrid.adapter = gifAdapter
+
+        dialogBinding.gifSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                handler.removeCallbacksAndMessages(null)
+                val query = s?.toString()?.trim().orEmpty()
+                if (query.isEmpty()) {
+                    generation++
+                    gifAdapter.items = emptyList()
+                    dialogBinding.gifProgress.isVisible = false
+                    dialogBinding.gifStatus.text = getString(R.string.gif_search_initial)
+                    dialogBinding.gifStatus.isVisible = true
+                } else {
+                    handler.postDelayed({
+                        if (dialog.isShowing) searchGifs(query)
+                    }, 450)
+                }
+            }
+        })
+
+        dialogBinding.gifSearch.setOnEditorActionListener { _, actionId, _ ->
+            val query = dialogBinding.gifSearch.text?.toString()?.trim().orEmpty()
+            if ((actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) &&
+                query.isNotEmpty()
+            ) {
+                handler.removeCallbacksAndMessages(null)
+                searchGifs(query)
+                true
+            } else false
+        }
+
+        dialog.setOnDismissListener {
+            handler.removeCallbacksAndMessages(null)
+            generation++
+            if (gifPickerDialog === dialog) gifPickerDialog = null
+        }
+
+        showFullscreenPickerDialog(dialog) {
+            dialogBinding.gifSearch.requestFocus()
+            dialogBinding.gifSearch.showKeyboard()
+        }
+    }
+
+    private fun showFullscreenPickerDialog(dialog: Dialog, onShown: (() -> Unit)? = null) {
         dialog.window?.setLayout(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        // The full-screen dialog window would otherwise recolour the system bars (in light mode it
-        // left white icons on the white status bar). Once shown, take control of the system bar
-        // backgrounds and copy the activity's bar colours + light/dark icon appearance so they look
-        // unchanged. Done in onShow so the window is attached and the appearance flag actually sticks.
+        dialog.window?.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        )
+        // Full-screen dialog windows sometimes recolour the system bars. Once shown, take control
+        // of the bar backgrounds and copy the activity's colours + light/dark icon appearance so
+        // they look unchanged. Done in onShow so the window is attached and the flag sticks.
         dialog.setOnShowListener {
             dialog.window?.let { dialogWindow ->
+                dialogWindow.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 dialogWindow.clearFlags(
                     WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
                             WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
                 )
                 dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-                dialogWindow.statusBarColor = window.statusBarColor
-                dialogWindow.navigationBarColor = window.navigationBarColor
+                dialogWindow.statusBarColor = this@ComposeActivity.window.statusBarColor
+                dialogWindow.navigationBarColor = this@ComposeActivity.window.navigationBarColor
                 // QkThemedActivity drives the light/dark status-bar icons via the legacy
-                // systemUiVisibility flags (not WindowInsetsController), so copy those verbatim to
-                // keep the dialog's icons matching the activity in both light and dark mode.
+                // systemUiVisibility flags (not WindowInsetsController), so copy those verbatim
+                // to keep the dialog's icons matching the activity in both light and dark mode.
                 @Suppress("DEPRECATION")
-                run { dialogWindow.decorView.systemUiVisibility = window.decorView.systemUiVisibility }
+                run {
+                    dialogWindow.decorView.systemUiVisibility =
+                        this@ComposeActivity.window.decorView.systemUiVisibility
+                }
             }
+            onShown?.invoke()
         }
         dialog.show()
     }

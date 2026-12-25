@@ -613,4 +613,15 @@
     <string name="stt_toast_extra_prompt">Speak your message</string>
 
     <string name="messages_text_share_file_error">Oops! Something went wrong while sharing</string>
+
+    <string name="emoji_search_hint">Search emojis…</string>
+    <string name="emoji_search_empty">No emojis found</string>
+    <string name="compose_gif_label">GIF</string>
+    <string name="compose_gif_cd">Search and attach a GIF</string>
+    <string name="gif_search_hint">Search GIFs…</string>
+    <string name="gif_search_initial">Search Tenor for a GIF</string>
+    <string name="gif_search_empty">No GIFs found</string>
+    <string name="gif_search_error">Couldn\'t load GIFs. Check your connection.</string>
+    <string name="gif_downloading">Downloading GIF…</string>
+    <string name="gif_attach_failed">Couldn\'t attach GIF</string>
 </resources>

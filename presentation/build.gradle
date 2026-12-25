@@ -28,8 +28,8 @@ android {
         applicationId 'dev.octoshrimpy.quik'
         minSdkVersion 23
         targetSdkVersion 33
-        versionCode 2240
-        versionName '4.3.7'
+        versionCode 2241
+        versionName '4.4.0'
         setProperty("archivesBaseName", "Majic-SMS-v${versionName}")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

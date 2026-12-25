@@ -37,7 +37,7 @@ class QkRealmMigration @Inject constructor(
 ) : RealmMigration {
 
     companion object {
-        const val SCHEMA_VERSION: Long = 16
+        const val SCHEMA_VERSION: Long = 17
     }
 
     @SuppressLint("ApplySharedPref")
@@ -310,6 +310,17 @@ class QkRealmMigration @Inject constructor(
                 ?.takeIf { it.hasField("format").not() }
                 ?.addField("format", String::class.java, FieldAttribute.REQUIRED)
                 ?.transform { reaction -> reaction.setString("format", "") }
+
+            version ++
+        }
+
+        if (version == 16L) {
+            // Re-scan existing messages with the newly added localized reaction patterns
+            // (e.g. Spanish iOS tapbacks) so reactions already in the inbox render correctly.
+            if (realm.schema.get("EmojiSyncNeeded") != null) {
+                realm.where("EmojiSyncNeeded").findFirst()?.deleteFromRealm()
+                realm.createObject("EmojiSyncNeeded")
+            }
 
             version ++
         }

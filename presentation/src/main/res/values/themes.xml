@@ -103,4 +103,12 @@
         <item name="android:windowCloseOnTouchOutside">true</item>
     </style>
 
+    <!-- Full-screen picker window used by the searchable emoji picker and GIF search. -->
+    <style name="FullscreenPickerTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowSoftInputMode">adjustResize|stateVisible</item>
+    </style>
+
 </resources>
