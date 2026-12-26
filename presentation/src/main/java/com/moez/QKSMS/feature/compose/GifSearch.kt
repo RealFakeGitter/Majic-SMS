@@ -2,6 +2,7 @@ package dev.octoshrimpy.quik.feature.compose
 
 import org.json.JSONArray
 import org.json.JSONObject
+import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -38,7 +39,10 @@ object GifSearch {
         if (trimmed.isEmpty()) return emptyList()
 
         val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.toString())
-        val html = get("https://tenor.com/search/$encoded-gifs", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        val url = "https://tenor.com/search/$encoded-gifs"
+        Timber.d("Searching Tenor for GIFs: %s", url)
+        val html = get(url, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        Timber.d("Tenor returned %d chars for GIF search", html.length)
 
         val seen = HashSet<String>()
         val results = ArrayList<GifResult>()
@@ -61,8 +65,9 @@ object GifSearch {
                     val array = value.optJSONArray("results") ?: continue
                     parseResults(array, trimmed, seen, results)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Try the next embedded cache script if this one wasn't valid JSON.
+                Timber.w(e, "Could not parse Tenor cache script for GIF search")
             }
 
             if (results.isNotEmpty()) break
@@ -119,6 +124,7 @@ object GifSearch {
     }
 
     fun download(url: String): ByteArray {
+        Timber.d("Downloading GIF: %s", url)
         val bytes = getBytes(url, "image/gif,image/*;q=0.8,*/*;q=0.5", MAX_DOWNLOAD_BYTES)
         if (bytes.size < 6) throw IOException("Empty GIF response")
         val header = String(bytes, 0, 6, StandardCharsets.ISO_8859_1)
@@ -132,6 +138,7 @@ object GifSearch {
         openConnection(url, accept).use { connection ->
             val code = connection.responseCode
             if (code !in 200..299) {
+                Timber.w("GIF request failed: HTTP %d for %s", code, url)
                 throw IOException("HTTP $code")
             }
             connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }

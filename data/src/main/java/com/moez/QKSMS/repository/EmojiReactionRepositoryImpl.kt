@@ -283,57 +283,64 @@ class EmojiReactionRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Search for messages in the same thread with matching text content
-     * We'll search recent messages first
+     * Search for messages in the same thread with matching text content.
+     * We'll search recent messages first.
+     *
+     * Text-only matching is not enough for media messages with no caption: their text is empty,
+     * so any blank message would look like a match. For blank targets we still prefer the nearest
+     * preceding message, and we prefer a message from the other side of the conversation (we
+     * react to their message and they react to ours). [reactionFromMe] is the direction of the
+     * reaction message, when known.
      */
     override fun findTargetMessage(
         threadId: Long,
         originalMessageText: String,
         realm: Realm,
         reactionDate: Long?,
+        reactionFromMe: Boolean?,
     ): Message? {
         // Bound the search by assuming that target messages can't be newer than their reaction
         // But since order can occasionally be messed up (in MMS usually) add a tolerance of 60 seconds
         val latestDate = reactionDate?.plus(MESSAGE_DATE_TOLERANCE_MS)
+        val targetText = originalMessageText.trim()
+        val isTruncated = targetText.contains(MESSAGE_TRUNCATION_DELIMITER)
+        val originalMessageRegex = parseTruncatedMessages(targetText)
 
-        fun candidateQuery() = realm.where(Message::class.java)
+        val startTime = System.currentTimeMillis()
+        val candidates = realm.where(Message::class.java)
             .equalTo("threadId", threadId)
+            .equalTo("isEmojiReaction", false)
             .apply { latestDate?.let { lessThanOrEqualTo("date", it) } }
-
-        // Match the text directly with the messages that do not have the delimiter
-        if (!originalMessageText.contains(MESSAGE_TRUNCATION_DELIMITER)) {
-            candidateQuery()
-                .equalTo("body", originalMessageText)
-                .sort("date", Sort.DESCENDING)
-                .findFirst()
-                ?.let {
-                    Timber.d("Found reaction target by exact body: message ID ${it.id}")
-                    return it
-                }
-        }
-
-        // If the message isn't matched directly, fetch all the messages that could be the target
-        val candidates = candidateQuery()
             .sort("date", Sort.DESCENDING)
             .limit(MAX_TEXT_MATCH_CANDIDATES)
             .findAll()
 
-        val startTime = System.currentTimeMillis()
-        val originalMessageRegex = parseTruncatedMessages(originalMessageText)
-        val match = candidates.find { message ->
-            originalMessageRegex.matches(message.getText(false).trim())
+        // Match on the displayed text (important for MMS: their `body` is empty even when they
+        // have a caption or captionless media, and the readable text lives in the parts).
+        val matches = candidates.filter { message ->
+            val messageText = message.getText(false).trim()
+            if (isTruncated) originalMessageRegex.matches(messageText)
+            else messageText == targetText
         }
         Timber.d(
             "Scanned ${candidates.size} candidate emoji targets in " +
                     "${System.currentTimeMillis() - startTime}ms"
         )
-        if (match != null) {
-            Timber.d("Found match for reaction target: message ID ${match.id}")
-            return match
+
+        if (matches.isEmpty()) {
+            Timber.w("No target message found for reaction text.")
+            return null
         }
 
-        Timber.w("No target message found for reaction text.")
-        return null
+        // A reaction normally targets the other side's message. Prefer that direction so a blank
+        // target (e.g. a photo with no caption) resolves to the right message when both people
+        // have recently sent media.
+        val preferred = reactionFromMe?.let { fromMe ->
+            matches.firstOrNull { message -> message.isMe() != fromMe }
+        }
+        val match = preferred ?: matches.first()
+        Timber.d("Found match for reaction target: message ID ${match.id}")
+        return match
     }
 
     /**
@@ -368,8 +375,6 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             Timber.w("No existing emoji reaction found to remove: ${reaction.emoji} to message ${targetMessage.id}")
         }
 
-        reactionMessage.isEmojiReaction = true
-        realm.insertOrUpdate(reactionMessage)
     }
 
     override fun saveEmojiReaction(
@@ -378,6 +383,13 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         targetMessage: Message?,
         realm: Realm,
     ) {
+        // Any message that is a reaction is hidden from the conversation and notifications,
+        // even when its target can't be resolved (for example a reaction to a captionless image
+        // whose wire text is empty). Otherwise the raw "Reacted ..." SMS shows up as a new text
+        // message from the sender.
+        reactionMessage.isEmojiReaction = true
+        realm.insertOrUpdate(reactionMessage)
+
         if (parsedReaction.isRemoval) {
             removeEmojiReaction(reactionMessage, parsedReaction, targetMessage, realm)
             return
@@ -396,9 +408,6 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         realm.insertOrUpdate(reaction)
 
         if (targetMessage != null) {
-            reactionMessage.isEmojiReaction = true
-            realm.insertOrUpdate(reactionMessage)
-
             // Overwrite any previous reaction from this same reactor for this target
             val priorFromSender = targetMessage.emojiReactions.filter { sameReactor(it, reaction) }
             priorFromSender.forEach { it.deleteFromRealm() }
@@ -449,6 +458,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
                     parsedReaction.originalMessage,
                     realm,
                     message.date,
+                    reactionFromMe = message.isMe(),
                 )
                 saveEmojiReaction(
                     message,

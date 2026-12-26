@@ -36,6 +36,7 @@ interface EmojiReactionRepository {
         originalMessageText: String,
         realm: Realm,
         reactionDate: Long?,
+        reactionFromMe: Boolean? = null,
     ): Message?
 
     /**

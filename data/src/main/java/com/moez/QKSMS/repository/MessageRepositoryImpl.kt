@@ -151,6 +151,7 @@ open class MessageRepositoryImpl @Inject constructor(
         Realm.getDefaultInstance()
             .where(Message::class.java)
             .equalTo("threadId", threadId)
+            .equalTo("isEmojiReaction", false)
             .beginGroup()
             .beginGroup()
             .equalTo("type", TYPE_SMS)
@@ -259,6 +260,7 @@ open class MessageRepositoryImpl @Inject constructor(
             .where(Message::class.java)
             .equalTo("seen", false)
             .equalTo("read", false)
+            .equalTo("isEmojiReaction", false)
             .equalTo("threadId", threadId)
             .sort("date")
             .findAll()
@@ -267,6 +269,7 @@ open class MessageRepositoryImpl @Inject constructor(
         Realm.getDefaultInstance()
             .where(Message::class.java)
             .equalTo("read", false)
+            .equalTo("isEmojiReaction", false)
             .equalTo("threadId", threadId)
             .sort("date")
             .findAll()
@@ -654,7 +657,11 @@ open class MessageRepositoryImpl @Inject constructor(
             // if multiple messages to send, create each and recurse to send
             if (explodedMessages.size > 1) {
                 explodedMessages.forEach { explodedMessageUri ->
-                    val childMessage = syncProviderMessage(explodedMessageUri, message.sendAsGroup)
+                    val childMessage = syncProviderMessage(
+                        explodedMessageUri,
+                        message.sendAsGroup,
+                        asReaction = message.isEmojiReaction
+                    )
                     if (childMessage != null) {
                         Timber.v("created message id ${childMessage.id} from uri $explodedMessageUri")
                         retVal.addAll(sendMessage(childMessage))
@@ -794,8 +801,12 @@ open class MessageRepositoryImpl @Inject constructor(
                         parsedReaction.originalMessage,
                         realm,
                         savedMessage.date,
+                        reactionFromMe = false,
                     )
                     realm.executeTransaction {
+                        // A reaction is not an unread text message: don't notify for it
+                        savedMessage.read = true
+                        savedMessage.seen = true
                         reactions.saveEmojiReaction(
                             savedMessage,
                             parsedReaction,

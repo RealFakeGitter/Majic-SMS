@@ -199,6 +199,7 @@ class SyncRepositoryImpl @Inject constructor(
                                 lastMessage = realm.where(Message::class.java)
                                     .sort("date", Sort.DESCENDING)
                                     .equalTo("threadId", id)
+                                    .equalTo("isEmojiReaction", false)
                                     .findFirst()
                             }
                             realm.insertOrUpdate(conversation)
@@ -241,6 +242,19 @@ class SyncRepositoryImpl @Inject constructor(
                     onProgress = { progress ->
                         syncProgress.onNext(progress)
                     })
+
+                // Reparsing marks reaction SMS/MMS as hidden. Conversations were synced above
+                // while those flags were still cleared, so point each one at its latest visible
+                // message again instead of leaving a raw "Reacted ..." message as its preview.
+                realm.where(Conversation::class.java)
+                    .findAll()
+                    .forEach { conversation ->
+                        conversation.lastMessage = realm.where(Message::class.java)
+                            .equalTo("threadId", conversation.id)
+                            .equalTo("isEmojiReaction", false)
+                            .sort("date", Sort.DESCENDING)
+                            .findFirst()
+                    }
 
                 if (rxPrefs.getBoolean("autoDeduplicateMessages").get()) {
                     DeduplicateMessages(messageRepo.get())
@@ -337,6 +351,7 @@ class SyncRepositoryImpl @Inject constructor(
                             parsedReaction.originalMessage,
                             realm,
                             date,
+                            reactionFromMe = isMe(),
                         )
                         realm.executeTransaction {
                             reactions.saveEmojiReaction(

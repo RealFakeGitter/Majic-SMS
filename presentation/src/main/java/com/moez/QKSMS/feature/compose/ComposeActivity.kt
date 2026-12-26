@@ -117,6 +117,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import javax.inject.Inject
+import timber.log.Timber
 
 
 class ComposeActivity : QkThemedActivity(), ComposeView {
@@ -1023,7 +1024,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                                 dialog.dismiss()
                                 attachAnyFileSelectedIntent.onNext(uri)
                             }
-                        }.onFailure {
+                        }.onFailure { error ->
+                            Timber.w(error, "GIF download failed")
                             dialogBinding.gifProgress.isVisible = false
                             dialogBinding.gifStatus.text = getString(R.string.gif_attach_failed)
                             dialogBinding.gifStatus.isVisible = true
@@ -1047,7 +1049,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                             dialogBinding.gifStatus.text = getString(R.string.gif_search_empty)
                             dialogBinding.gifStatus.isVisible = true
                         }
-                    }.onFailure {
+                    }.onFailure { error ->
+                        Timber.w(error, "GIF search failed for query: %s", query)
                         gifAdapter.items = emptyList()
                         dialogBinding.gifStatus.text = getString(R.string.gif_search_error)
                         dialogBinding.gifStatus.isVisible = true
