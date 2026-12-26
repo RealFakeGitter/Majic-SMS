@@ -19,6 +19,7 @@ Release APKs for this fork are published on [GitHub Releases](https://github.com
 - Searchable emoji picker and emoji reactions in conversations.
 - Reactions render as pills on text, photos, GIFs and videos, always drawn fully in front of media.
 - Reaction parsing for Google Messages and iOS tapbacks, including Spanish tapbacks and carriers that strip invisible reaction delimiters (`😂 to “…”`, `😂 to an image`, `Removed ❗ from an image`).
+- iOS image tapbacks are sent unquoted (`Laughed at an image`) so they match Apple's attachment tapback wording instead of arriving as plain text.
 - Reactions to photos/GIFs/videos attach to the actual media message, and outgoing reactions target captionless media correctly.
 - Raw reaction messages are hidden from conversations, notifications and previews, with conversation previews repaired after upgrades.
 - GIF search (powered by Tenor) in the attachment picker.

@@ -70,6 +70,11 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         private const val PLAIN_GOOGLE_MEDIA_REMOVAL_REGEX =
             "^(?s)Removed\\s+([^\\p{L}\\p{N}\\s]{1,12})\\s+from\\s+(?:an?\\s+)?" +
                     "(image|photo|picture|gif|sticker|video|audio|voice message|message|media|attachment)\\s*$"
+        // iPhones write attachment tapbacks without quotes: `Laughed at an image`,
+        // `Removed a laugh from an image`, `Reacted 😂 to an image`.
+        private const val IOS_MEDIA_NOUN =
+            "(an image|a photo message|a photo|a picture|a gif|a movie|a video|" +
+                    "an audio message|a voice message|a sticker|an attachment)"
     }
 
     // Locale-tagged pattern/template strings loaded from assets, kept for outgoing generation
@@ -101,6 +106,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
                 Timber.w(e, "Failed to load asset patterns for locale: $localeTag")
             }
         }
+        addIosAttachmentPatterns()
         // Keep these last so the explicit Google delimiters and locale tapback patterns win first
         reactionPatterns[Regex(PLAIN_GOOGLE_MESSAGE_REACTION_REGEX)] = { match ->
             ParsedEmojiReaction(
@@ -129,11 +135,81 @@ class EmojiReactionRepositoryImpl @Inject constructor(
 
     private fun normalizeMediaTarget(raw: String): String {
         val label = raw.trim().lowercase(Locale.ROOT)
+            .removePrefix("an ")
+            .removePrefix("a ")
+            .trim()
         return when {
-            label.contains("video") -> "video"
+            label.contains("video") || label.contains("movie") -> "video"
             label.contains("audio") || label.contains("voice") -> "audio"
-            label in setOf("image", "photo", "picture", "gif", "sticker") -> "image"
+            label in setOf("image", "photo", "photo message", "picture", "gif", "sticker") -> "image"
             else -> "media"
+        }
+    }
+
+    /**
+     * English iOS attachment tapbacks, e.g. `Loved an image` or `Removed a laugh from an image`.
+     * Unlike text tapbacks they have no quoted text, so they must be recognized by their full
+     * phrase, including the generic `Reacted 😂 to an image` form.
+     */
+    private fun addIosAttachmentPatterns() {
+        val nouns = IOS_MEDIA_NOUN
+        listOf(
+            "❤️" to "Loved",
+            "👍" to "Liked",
+            "👎" to "Disliked",
+            "😂" to "Laughed at",
+            "‼️" to "(?:Emphasized|Emphasised)",
+            "❓" to "Questioned",
+        ).forEach { (emoji, phrase) ->
+            reactionPatterns[Regex("^(?s)$phrase $nouns\\s*\$", RegexOption.IGNORE_CASE)] = { match ->
+                ParsedEmojiReaction(
+                    emoji,
+                    match.groupValues[1].lowercase(Locale.ROOT),
+                    format = EmojiReaction.FORMAT_IOS_TAPBACK,
+                    mediaTarget = normalizeMediaTarget(match.groupValues[1]),
+                )
+            }
+        }
+        listOf(
+            "❤️" to "Removed a heart from",
+            "👍" to "Removed a like from",
+            "👎" to "Removed a dislike from",
+            "😂" to "Removed a laugh from",
+            "‼️" to "Removed an exclamation(?: mark)? from",
+            "❓" to "Removed a question mark from",
+        ).forEach { (emoji, phrase) ->
+            removalPatterns[Regex("^(?s)$phrase $nouns\\s*\$", RegexOption.IGNORE_CASE)] = { match ->
+                ParsedEmojiReaction(
+                    emoji,
+                    match.groupValues[1].lowercase(Locale.ROOT),
+                    isRemoval = true,
+                    format = EmojiReaction.FORMAT_IOS_TAPBACK,
+                    mediaTarget = normalizeMediaTarget(match.groupValues[1]),
+                )
+            }
+        }
+        reactionPatterns[Regex(
+            "^(?s)Reacted\\s+([^\\p{L}\\p{N}\\s]{1,12})\\s+to\\s+$nouns\\s*\$",
+            RegexOption.IGNORE_CASE,
+        )] = { match ->
+            ParsedEmojiReaction(
+                match.groupValues[1],
+                match.groupValues[2].lowercase(Locale.ROOT),
+                format = EmojiReaction.FORMAT_IOS_GENERIC,
+                mediaTarget = normalizeMediaTarget(match.groupValues[2]),
+            )
+        }
+        removalPatterns[Regex(
+            "^(?s)Removed\\s+([^\\p{L}\\p{N}\\s]{1,12})\\s+from\\s+$nouns\\s*\$",
+            RegexOption.IGNORE_CASE,
+        )] = { match ->
+            ParsedEmojiReaction(
+                match.groupValues[1],
+                match.groupValues[2].lowercase(Locale.ROOT),
+                isRemoval = true,
+                format = EmojiReaction.FORMAT_IOS_GENERIC,
+                mediaTarget = normalizeMediaTarget(match.groupValues[2]),
+            )
         }
     }
 
@@ -240,8 +316,9 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         targetText: String,
         isRemoval: Boolean,
         format: String,
+        mediaTarget: String?,
     ): String = when {
-        format.startsWith("ios") -> buildIosReactionBody(emoji, targetText, isRemoval)
+        format.startsWith("ios") -> buildIosReactionBody(emoji, targetText, isRemoval, mediaTarget)
         else -> buildGoogleReactionBody(emoji, targetText, isRemoval)
     }
 
@@ -258,7 +335,19 @@ class EmojiReactionRepositoryImpl @Inject constructor(
                 HAIR + targetText + HAIR + HAIR
     }
 
-    private fun buildIosReactionBody(emoji: String, targetText: String, isRemoval: Boolean): String {
+    private fun buildIosReactionBody(
+        emoji: String,
+        targetText: String,
+        isRemoval: Boolean,
+        mediaTarget: String?,
+    ): String {
+        // iOS attachment tapbacks are bare phrases ("Laughed at an image"), never quoted. Quoting
+        // the media placeholder makes Messages show it as an ordinary SMS instead of a tapback.
+        if (mediaTarget != null) {
+            val noun = iosMediaNoun(mediaTarget)
+            iosTapbackPhrase(emoji, isRemoval)?.let { phrase -> return "$phrase $noun" }
+            return if (isRemoval) "Removed $emoji from $noun" else "Reacted $emoji to $noun"
+        }
         val strings = templatesForCurrentLocale()
         iosTapbackTemplate(emoji, isRemoval, strings)?.let { template ->
             return String.format(template, targetText)
@@ -268,6 +357,25 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             else -> strings?.iosGenericAddedTemplate ?: "Reacted %1\$s to “%2\$s”"
         }
         return String.format(generic, emoji, targetText)
+    }
+
+    /** Unquoted noun an iPhone uses after a tapback word for captionless media. */
+    private fun iosMediaNoun(mediaTarget: String): String = when (mediaTarget) {
+        "image" -> "an image"
+        "video" -> "a movie"
+        "audio" -> "an audio message"
+        else -> "an attachment"
+    }
+
+    /** English tapback wording before the quoted text or media noun, e.g. "Laughed at". */
+    private fun iosTapbackPhrase(emoji: String, isRemoval: Boolean): String? = when (emoji.replace("\uFE0F", "")) {
+        "❤" -> if (isRemoval) "Removed a heart from" else "Loved"
+        "👍" -> if (isRemoval) "Removed a like from" else "Liked"
+        "👎" -> if (isRemoval) "Removed a dislike from" else "Disliked"
+        "😂" -> if (isRemoval) "Removed a laugh from" else "Laughed at"
+        "‼" -> if (isRemoval) "Removed an exclamation from" else "Emphasized"
+        "❓" -> if (isRemoval) "Removed a question mark from" else "Questioned"
+        else -> null
     }
 
     /** Returns the iOS-readable template for one of the six standard tapback emojis, else null. */

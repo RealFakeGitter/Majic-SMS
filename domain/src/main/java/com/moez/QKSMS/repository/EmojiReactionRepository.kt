@@ -56,6 +56,7 @@ interface EmojiReactionRepository {
         targetText: String,
         isRemoval: Boolean,
         format: String,
+        mediaTarget: String? = null,
     ): String
 
     /**

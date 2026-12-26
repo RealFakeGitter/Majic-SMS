@@ -147,6 +147,7 @@ jobs:
             ### Highlights
             - Emoji reactions on text, photos, GIFs and videos, with pills drawn fully in front of media
             - Google Messages and iOS tapback reaction parsing, including Spanish tapbacks and carriers that strip invisible reaction delimiters
+            - iOS image and video tapbacks sent without quotes (`Laughed at an image`, `Loved a movie`) so iPhones can match Apple's attachment tapback wording
             - Searchable emoji picker and emoji search
             - GIF search (Tenor) in the attachment picker
             - Favorite GIFs and recently sent GIFs in the GIF picker

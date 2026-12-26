@@ -717,7 +717,7 @@ open class MessageRepositoryImpl @Inject constructor(
         val format = Realm.getDefaultInstance().use { realm ->
             reactions.resolveFormat(target.threadId, realm)
         }
-        val body = reactions.buildReactionBody(emoji, targetText, isRemoval, format)
+        val body = reactions.buildReactionBody(emoji, targetText, isRemoval, format, mediaTarget)
 
         // Send it through the normal pipeline (delivery, retry, etc. all handled). asReaction hides
         // the message from the moment it's created so the raw reaction text never flashes on screen.
