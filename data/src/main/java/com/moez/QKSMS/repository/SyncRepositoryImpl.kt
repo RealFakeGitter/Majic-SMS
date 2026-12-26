@@ -339,6 +339,7 @@ class SyncRepositoryImpl @Inject constructor(
                             realm,
                             date,
                             reactionFromMe = isMe(),
+                            mediaTarget = parsedReaction.mediaTarget,
                         )
                         realm.executeTransaction {
                             reactions.saveEmojiReaction(

@@ -26,6 +26,12 @@ data class ParsedEmojiReaction(
     val originalMessage: String,
     val isRemoval: Boolean = false,
     val format: String = "",
+    /**
+     * Non-null when the message reacts to a media placeholder rather than quoted text,
+     * e.g. Google Messages' unquoted fallback "😂 to an image". Values: "image", "video",
+     * "audio", or "media".
+     */
+    val mediaTarget: String? = null,
 )
 
 interface EmojiReactionRepository {
@@ -37,6 +43,7 @@ interface EmojiReactionRepository {
         realm: Realm,
         reactionDate: Long?,
         reactionFromMe: Boolean? = null,
+        mediaTarget: String? = null,
     ): Message?
 
     /**

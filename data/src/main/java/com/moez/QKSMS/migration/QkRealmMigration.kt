@@ -37,7 +37,7 @@ class QkRealmMigration @Inject constructor(
 ) : RealmMigration {
 
     companion object {
-        const val SCHEMA_VERSION: Long = 18
+        const val SCHEMA_VERSION: Long = 19
     }
 
     @SuppressLint("ApplySharedPref")
@@ -328,6 +328,17 @@ class QkRealmMigration @Inject constructor(
         if (version == 17L) {
             // Re-scan messages so reactions to media are hidden and attached to the right target,
             // and conversation previews no longer point at raw reaction messages.
+            if (realm.schema.get("EmojiSyncNeeded") != null) {
+                realm.where("EmojiSyncNeeded").findFirst()?.deleteFromRealm()
+                realm.createObject("EmojiSyncNeeded")
+            }
+
+            version ++
+        }
+
+        if (version == 18L) {
+            // Re-scan messages so Google's unquoted media reaction fallbacks ("😂 to an image" /
+            // "Removed ❗ from an image") attach to the image instead of showing as raw texts.
             if (realm.schema.get("EmojiSyncNeeded") != null) {
                 realm.where("EmojiSyncNeeded").findFirst()?.deleteFromRealm()
                 realm.createObject("EmojiSyncNeeded")

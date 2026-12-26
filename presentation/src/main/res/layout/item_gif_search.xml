@@ -14,4 +14,17 @@
         android:contentDescription="@string/compose_gif_cd"
         android:scaleType="centerCrop" />
 
+    <ImageView
+        android:id="@+id/gifFavorite"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="4dp"
+        android:background="@drawable/gif_favorite_background"
+        android:clickable="true"
+        android:contentDescription="@string/gif_favorite_add"
+        android:focusable="true"
+        android:padding="7dp"
+        android:src="@drawable/ic_star_black_24dp" />
+
 </FrameLayout>

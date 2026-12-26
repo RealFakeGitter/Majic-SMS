@@ -996,7 +996,33 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         var generation = 0
         var downloading = false
 
-        val gifAdapter = GifGridAdapter { gif ->
+        fun showSavedGifs(adapter: GifGridAdapter) {
+            val saved = GifStore.startupGifs(applicationContext)
+            adapter.items = saved
+            if (saved.isEmpty()) {
+                dialogBinding.gifHeader.isVisible = false
+                dialogBinding.gifStatus.text = getString(R.string.gif_saved_empty)
+                dialogBinding.gifStatus.isVisible = true
+            } else {
+                dialogBinding.gifHeader.text = getString(R.string.gif_section_saved)
+                dialogBinding.gifHeader.isVisible = true
+                dialogBinding.gifStatus.isVisible = false
+            }
+        }
+
+        val gifAdapter = GifGridAdapter(
+            isFavorite = { gif -> GifStore.isFavorite(applicationContext, gif) },
+            onToggleFavorite = { gif ->
+                GifStore.toggleFavorite(applicationContext, gif)
+                if (dialogBinding.gifSearch.text?.toString()?.trim().isNullOrEmpty()) {
+                    dialogBinding.root.post {
+                        if (dialog.isShowing) {
+                            (dialogBinding.gifGrid.adapter as? GifGridAdapter)?.let(::showSavedGifs)
+                        }
+                    }
+                }
+            },
+        ) { gif ->
             if (!downloading) {
                 downloading = true
                 dialogBinding.gifProgress.isVisible = true
@@ -1021,6 +1047,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                                 dialogBinding.gifStatus.text = getString(R.string.gif_attach_failed)
                                 dialogBinding.gifStatus.isVisible = true
                             } else {
+                                GifStore.addRecent(applicationContext, gif)
                                 dialog.dismiss()
                                 attachAnyFileSelectedIntent.onNext(uri)
                             }
@@ -1046,12 +1073,18 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                     result.onSuccess { gifs ->
                         gifAdapter.items = gifs
                         if (gifs.isEmpty()) {
+                            dialogBinding.gifHeader.isVisible = false
                             dialogBinding.gifStatus.text = getString(R.string.gif_search_empty)
                             dialogBinding.gifStatus.isVisible = true
+                        } else {
+                            dialogBinding.gifHeader.text = getString(R.string.gif_section_results)
+                            dialogBinding.gifHeader.isVisible = true
+                            dialogBinding.gifStatus.isVisible = false
                         }
                     }.onFailure { error ->
                         Timber.w(error, "GIF search failed for query: %s", query)
                         gifAdapter.items = emptyList()
+                        dialogBinding.gifHeader.isVisible = false
                         dialogBinding.gifStatus.text = getString(R.string.gif_search_error)
                         dialogBinding.gifStatus.isVisible = true
                     }
@@ -1060,6 +1093,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         }
 
         dialogBinding.gifGrid.adapter = gifAdapter
+        showSavedGifs(gifAdapter)
 
         dialogBinding.gifSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -1069,10 +1103,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                 val query = s?.toString()?.trim().orEmpty()
                 if (query.isEmpty()) {
                     generation++
-                    gifAdapter.items = emptyList()
                     dialogBinding.gifProgress.isVisible = false
-                    dialogBinding.gifStatus.text = getString(R.string.gif_search_initial)
-                    dialogBinding.gifStatus.isVisible = true
+                    showSavedGifs(gifAdapter)
                 } else {
                     handler.postDelayed({
                         if (dialog.isShowing) searchGifs(query)

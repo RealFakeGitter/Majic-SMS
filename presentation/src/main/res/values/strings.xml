@@ -624,4 +624,9 @@
     <string name="gif_search_error">Couldn\'t load GIFs. Check your connection.</string>
     <string name="gif_downloading">Downloading GIF…</string>
     <string name="gif_attach_failed">Couldn\'t attach GIF</string>
+    <string name="gif_section_saved">Favorites &amp; recent GIFs</string>
+    <string name="gif_section_results">Search results</string>
+    <string name="gif_saved_empty">Search Tenor for a GIF. Tap the star to save favorites, and GIFs you send will show up here.</string>
+    <string name="gif_favorite_add">Add to favorite GIFs</string>
+    <string name="gif_favorite_remove">Remove from favorite GIFs</string>
 </resources>

@@ -1,5 +1,6 @@
 package dev.octoshrimpy.quik.feature.compose
 
+import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -40,7 +41,9 @@ class EmojiGridAdapter(
 }
 
 class GifGridAdapter(
-    private val onPick: (GifResult) -> Unit
+    private val isFavorite: (GifResult) -> Boolean,
+    private val onToggleFavorite: (GifResult) -> Unit,
+    private val onPick: (GifResult) -> Unit,
 ) : RecyclerView.Adapter<GifGridAdapter.Holder>() {
 
     var items: List<GifResult> = emptyList()
@@ -63,7 +66,21 @@ class GifGridAdapter(
             .override(360, 360)
             .centerCrop()
             .into(holder.image)
+        holder.star.setOnClickListener {
+            onToggleFavorite(gif)
+            bindFavorite(holder, gif)
+        }
+        bindFavorite(holder, gif)
         holder.itemView.setOnClickListener { onPick(gif) }
+    }
+
+    private fun bindFavorite(holder: Holder, gif: GifResult) {
+        val favorite = isFavorite(gif)
+        holder.star.setColorFilter(if (favorite) Color.rgb(255, 193, 7) else Color.WHITE)
+        holder.star.alpha = if (favorite) 1f else 0.85f
+        holder.star.contentDescription = holder.star.context.getString(
+            if (favorite) R.string.gif_favorite_remove else R.string.gif_favorite_add
+        )
     }
 
     override fun onViewRecycled(holder: Holder) {
@@ -75,5 +92,6 @@ class GifGridAdapter(
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val image: ImageView = view.findViewById(R.id.gifImage)
+        val star: ImageView = view.findViewById(R.id.gifFavorite)
     }
 }

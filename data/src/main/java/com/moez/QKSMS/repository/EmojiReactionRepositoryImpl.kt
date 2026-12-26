@@ -61,7 +61,15 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         // Some carriers strip the invisible delimiters, leaving Google Messages' reaction as
         // its visible SMS fallback: `😂 to “message”`.
         private const val PLAIN_GOOGLE_MESSAGE_REACTION_REGEX =
-            "^(?s)([^\\p{L}\\p{N}\\s]{1,12}) to “(.+?)”$"
+            "^(?s)(?:Reacted\\s+)?([^\\p{L}\\p{N}\\s]{1,12})\\s+to\\s+“(.+?)”\\s*$"
+        // Google Messages has no quoted text to fall back on for media, so it sends
+        // `😂 to an image` / `Removed ❗ from an image` instead.
+        private const val PLAIN_GOOGLE_MEDIA_REACTION_REGEX =
+            "^(?s)(?:Reacted\\s+)?([^\\p{L}\\p{N}\\s]{1,12})\\s+to\\s+(?:an?\\s+)?" +
+                    "(image|photo|picture|gif|sticker|video|audio|voice message|message|media|attachment)\\s*$"
+        private const val PLAIN_GOOGLE_MEDIA_REMOVAL_REGEX =
+            "^(?s)Removed\\s+([^\\p{L}\\p{N}\\s]{1,12})\\s+from\\s+(?:an?\\s+)?" +
+                    "(image|photo|picture|gif|sticker|video|audio|voice message|message|media|attachment)\\s*$"
     }
 
     // Locale-tagged pattern/template strings loaded from assets, kept for outgoing generation
@@ -93,13 +101,40 @@ class EmojiReactionRepositoryImpl @Inject constructor(
                 Timber.w(e, "Failed to load asset patterns for locale: $localeTag")
             }
         }
-        // Keep this last so the explicit Google delimiters and locale tapback patterns win first
+        // Keep these last so the explicit Google delimiters and locale tapback patterns win first
         reactionPatterns[Regex(PLAIN_GOOGLE_MESSAGE_REACTION_REGEX)] = { match ->
             ParsedEmojiReaction(
                 match.groupValues[1], match.groupValues[2], format = EmojiReaction.FORMAT_GOOGLE
             )
         }
+        removalPatterns[Regex(PLAIN_GOOGLE_MEDIA_REMOVAL_REGEX, RegexOption.IGNORE_CASE)] = { match ->
+            ParsedEmojiReaction(
+                match.groupValues[1],
+                match.groupValues[2].lowercase(Locale.ROOT),
+                isRemoval = true,
+                format = EmojiReaction.FORMAT_GOOGLE,
+                mediaTarget = normalizeMediaTarget(match.groupValues[2]),
+            )
+        }
+        reactionPatterns[Regex(PLAIN_GOOGLE_MEDIA_REACTION_REGEX, RegexOption.IGNORE_CASE)] = { match ->
+            ParsedEmojiReaction(
+                match.groupValues[1],
+                match.groupValues[2].lowercase(Locale.ROOT),
+                format = EmojiReaction.FORMAT_GOOGLE,
+                mediaTarget = normalizeMediaTarget(match.groupValues[2]),
+            )
+        }
         Timber.i("Loaded emoji reaction patterns for locales: ${assetEntries.map { it.first }}")
+    }
+
+    private fun normalizeMediaTarget(raw: String): String {
+        val label = raw.trim().lowercase(Locale.ROOT)
+        return when {
+            label.contains("video") -> "video"
+            label.contains("audio") || label.contains("voice") -> "audio"
+            label in setOf("image", "photo", "picture", "gif", "sticker") -> "image"
+            else -> "media"
+        }
     }
 
     private fun addPatternsForLocaleStrings(
@@ -309,6 +344,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         realm: Realm,
         reactionDate: Long?,
         reactionFromMe: Boolean?,
+        mediaTarget: String?,
     ): Message? {
         // Bound the search by assuming that target messages can't be newer than their reaction
         // But since order can occasionally be messed up (in MMS usually) add a tolerance of 60 seconds
@@ -327,11 +363,16 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             .findAll()
 
         // Match on the displayed text (important for MMS: their `body` is empty even when they
-        // have a caption or captionless media, and the readable text lives in the parts).
+        // have a caption or captionless media, and the readable text lives in the parts). For
+        // media-placeholder reactions ("😂 to an image"), match the attachment type instead.
         val matches = candidates.filter { message ->
-            val messageText = message.getText(false).trim()
-            if (isTruncated) originalMessageRegex.matches(messageText)
-            else messageText == targetText
+            if (mediaTarget != null) {
+                message.hasReactionMedia(mediaTarget)
+            } else {
+                val messageText = message.getText(false).trim()
+                if (isTruncated) originalMessageRegex.matches(messageText)
+                else messageText == targetText
+            }
         }
         Timber.d(
             "Scanned ${candidates.size} candidate emoji targets in " +
@@ -352,6 +393,19 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         val match = preferred ?: matches.first()
         Timber.d("Found match for reaction target: message ID ${match.id}")
         return match
+    }
+
+    /** Whether [this] message carries the kind of attachment a media-placeholder reaction targets. */
+    private fun Message.hasReactionMedia(kind: String): Boolean {
+        val types = parts.map { it.type.lowercase(Locale.ROOT) }
+        return when (kind) {
+            "image" -> types.any { it.startsWith("image/") }
+            "video" -> types.any { it.startsWith("video/") }
+            "audio" -> types.any { it.startsWith("audio/") }
+            else -> types.any {
+                it.isNotBlank() && it != "application/smil" && !it.startsWith("text/")
+            }
+        }
     }
 
     /**
@@ -470,6 +524,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
                     realm,
                     message.date,
                     reactionFromMe = message.isMe(),
+                    mediaTarget = parsedReaction.mediaTarget,
                 )
                 saveEmojiReaction(
                     message,

@@ -73,6 +73,7 @@ import io.realm.RealmList
 import io.realm.RealmResults
 import io.realm.Sort
 import timber.log.Timber
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -706,7 +707,12 @@ open class MessageRepositoryImpl @Inject constructor(
     ): Collection<Message> {
         // Read the target's text/address and resolve the wire format up front
         val target = getUnmanagedMessage(targetMessageId) ?: return listOf()
-        val targetText = target.getText(false)
+        val rawTargetText = target.getText(false)
+        // Captionless media has no readable text. Google Messages names it "an image" (or
+        // "a video"/"an audio message") in its reaction payload, so use the same placeholder
+        // instead of sending a blank target that recipients can't match.
+        val mediaTarget = if (rawTargetText.isBlank()) target.reactionMediaTarget() else null
+        val targetText = mediaTarget?.let(::reactionMediaLabel) ?: rawTargetText
 
         val format = Realm.getDefaultInstance().use { realm ->
             reactions.resolveFormat(target.threadId, realm)
@@ -728,7 +734,13 @@ open class MessageRepositoryImpl @Inject constructor(
                         .equalTo("id", msg.id).findFirst() ?: return@forEach
                     reactions.saveEmojiReaction(
                         reactionManaged,
-                        ParsedEmojiReaction(emoji, targetText, isRemoval, format),
+                        ParsedEmojiReaction(
+                            emoji,
+                            targetText,
+                            isRemoval,
+                            format,
+                            mediaTarget = mediaTarget,
+                        ),
                         targetManaged,
                         r,
                     )
@@ -737,6 +749,27 @@ open class MessageRepositoryImpl @Inject constructor(
         }
 
         return sent
+    }
+
+    /** Classifies a captionless media message for reaction wire placeholders, or null if not media. */
+    private fun Message.reactionMediaTarget(): String? {
+        val types = parts.map { it.type.lowercase(Locale.ROOT) }
+        return when {
+            types.any { it.startsWith("image/") } -> "image"
+            types.any { it.startsWith("video/") } -> "video"
+            types.any { it.startsWith("audio/") } -> "audio"
+            types.any {
+                it.isNotBlank() && it != "application/smil" && !it.startsWith("text/")
+            } -> "media"
+            else -> null
+        }
+    }
+
+    private fun reactionMediaLabel(kind: String): String = when (kind) {
+        "image" -> "an image"
+        "video" -> "a video"
+        "audio" -> "an audio message"
+        else -> "a message"
     }
 
     override fun cancelDelayedSmsAlarm(messageId: Long) =
@@ -802,6 +835,7 @@ open class MessageRepositoryImpl @Inject constructor(
                         realm,
                         savedMessage.date,
                         reactionFromMe = false,
+                        mediaTarget = parsedReaction.mediaTarget,
                     )
                     realm.executeTransaction {
                         // A reaction is not an unread text message: don't notify for it
