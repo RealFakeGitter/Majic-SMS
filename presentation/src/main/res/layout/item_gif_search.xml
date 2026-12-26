@@ -25,6 +25,7 @@
         android:contentDescription="@string/gif_favorite_add"
         android:focusable="true"
         android:padding="7dp"
-        android:src="@drawable/ic_star_black_24dp" />
+        android:src="@drawable/ic_star_black_24dp"
+        android:tint="@android:color/white" />
 
 </FrameLayout>
