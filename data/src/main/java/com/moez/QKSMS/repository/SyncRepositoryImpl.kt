@@ -243,19 +243,6 @@ class SyncRepositoryImpl @Inject constructor(
                         syncProgress.onNext(progress)
                     })
 
-                // Reparsing marks reaction SMS/MMS as hidden. Conversations were synced above
-                // while those flags were still cleared, so point each one at its latest visible
-                // message again instead of leaving a raw "Reacted ..." message as its preview.
-                realm.where(Conversation::class.java)
-                    .findAll()
-                    .forEach { conversation ->
-                        conversation.lastMessage = realm.where(Message::class.java)
-                            .equalTo("threadId", conversation.id)
-                            .equalTo("isEmojiReaction", false)
-                            .sort("date", Sort.DESCENDING)
-                            .findFirst()
-                    }
-
                 if (rxPrefs.getBoolean("autoDeduplicateMessages").get()) {
                     DeduplicateMessages(messageRepo.get())
                         .buildObservable(Unit)

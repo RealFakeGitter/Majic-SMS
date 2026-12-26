@@ -37,7 +37,7 @@ class QkRealmMigration @Inject constructor(
 ) : RealmMigration {
 
     companion object {
-        const val SCHEMA_VERSION: Long = 17
+        const val SCHEMA_VERSION: Long = 18
     }
 
     @SuppressLint("ApplySharedPref")
@@ -317,6 +317,17 @@ class QkRealmMigration @Inject constructor(
         if (version == 16L) {
             // Re-scan existing messages with the newly added localized reaction patterns
             // (e.g. Spanish iOS tapbacks) so reactions already in the inbox render correctly.
+            if (realm.schema.get("EmojiSyncNeeded") != null) {
+                realm.where("EmojiSyncNeeded").findFirst()?.deleteFromRealm()
+                realm.createObject("EmojiSyncNeeded")
+            }
+
+            version ++
+        }
+
+        if (version == 17L) {
+            // Re-scan messages so reactions to media are hidden and attached to the right target,
+            // and conversation previews no longer point at raw reaction messages.
             if (realm.schema.get("EmojiSyncNeeded") != null) {
                 realm.where("EmojiSyncNeeded").findFirst()?.deleteFromRealm()
                 realm.createObject("EmojiSyncNeeded")

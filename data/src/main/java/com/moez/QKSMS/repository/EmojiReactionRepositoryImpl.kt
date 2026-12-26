@@ -21,6 +21,7 @@ package dev.octoshrimpy.quik.repository
 import android.content.Context
 import com.squareup.moshi.Moshi
 import dev.octoshrimpy.quik.manager.KeyManager
+import dev.octoshrimpy.quik.model.Conversation
 import dev.octoshrimpy.quik.model.EmojiReaction
 import dev.octoshrimpy.quik.model.Message
 import dev.octoshrimpy.quik.util.EmojiPatternStrings
@@ -57,6 +58,10 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             "(?s)^\u200a[^\u200b\u200a]*\u200b([^\u200b]*)\u200b[^\u200b\u200a]*\u200a(.*)\u200a[^\u200b\u200a]*\u200a\\Z"
         private const val GOOGLE_MESSAGE_REACTION_REMOVAL_REGEX =
             "(?s)^\u200a[^\u200c\u200a]*\u200c([^\u200c]*)\u200c[^\u200c\u200a]*\u200a(.*)\u200a[^\u200c\u200a]*\u200a\\Z"
+        // Some carriers strip the invisible delimiters, leaving Google Messages' reaction as
+        // its visible SMS fallback: `😂 to “message”`.
+        private const val PLAIN_GOOGLE_MESSAGE_REACTION_REGEX =
+            "^(?s)([^\\p{L}\\p{N}\\s]{1,12}) to “(.+?)”$"
     }
 
     // Locale-tagged pattern/template strings loaded from assets, kept for outgoing generation
@@ -87,6 +92,12 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             } catch (e: Exception) {
                 Timber.w(e, "Failed to load asset patterns for locale: $localeTag")
             }
+        }
+        // Keep this last so the explicit Google delimiters and locale tapback patterns win first
+        reactionPatterns[Regex(PLAIN_GOOGLE_MESSAGE_REACTION_REGEX)] = { match ->
+            ParsedEmojiReaction(
+                match.groupValues[1], match.groupValues[2], format = EmojiReaction.FORMAT_GOOGLE
+            )
         }
         Timber.i("Loaded emoji reaction patterns for locales: ${assetEntries.map { it.first }}")
     }
@@ -480,6 +491,18 @@ class EmojiReactionRepositoryImpl @Inject constructor(
                 )
             }
         }
+
+        // Reparsing can change which messages are hidden, so make sure conversation previews
+        // point at the latest visible message rather than a reaction.
+        realm.where(Conversation::class.java)
+            .findAll()
+            .forEach { conversation ->
+                conversation.lastMessage = realm.where(Message::class.java)
+                    .equalTo("threadId", conversation.id)
+                    .equalTo("isEmojiReaction", false)
+                    .sort("date", Sort.DESCENDING)
+                    .findFirst()
+            }
 
         val endTime = System.currentTimeMillis()
         Timber.d("Deleted and reparsed all emoji reactions in ${endTime - startTime}ms")
