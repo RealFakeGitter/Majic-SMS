@@ -8,6 +8,23 @@
 
 QUIK is an open source replacement to the [stock messaging app](https://github.com/android/platform_packages_apps_mms) on Android. It is a continuation of [QKSMS](https://github.com/moezbhatti/qksms). 
 
+## Majic SMS fork
+
+This repository is the **Majic SMS** fork of [guttermonk/quik](https://github.com/guttermonk/quik). GutterMonk's fork kept QUIK alive and is the base this project builds on — thank you! QUIK itself is developed by [octoshrimpy](https://github.com/octoshrimpy) and continues [QKSMS](https://github.com/moezbhatti/qksms) by Moez Bhatti; thank you to them and all QUIK contributors as well.
+
+Release APKs for this fork are published on [GitHub Releases](https://github.com/RealFakeGitter/Majic-SMS/releases).
+
+### Changes in Majic SMS
+
+- Searchable emoji picker and emoji reactions in conversations.
+- Reactions render as pills on text, photos, GIFs and videos, always drawn fully in front of media.
+- Reaction parsing for Google Messages and iOS tapbacks, including Spanish tapbacks and carriers that strip invisible reaction delimiters (`😂 to “…”`, `😂 to an image`, `Removed ❗ from an image`).
+- Reactions to photos/GIFs/videos attach to the actual media message, and outgoing reactions target captionless media correctly.
+- Raw reaction messages are hidden from conversations, notifications and previews, with conversation previews repaired after upgrades.
+- GIF search (powered by Tenor) in the attachment picker.
+- Favorite GIFs with a star toggle, plus recently sent GIFs shown in the GIF picker.
+- Minor compose fixes, such as stopping sent picture thumbnails from flickering while typing.
+
 ## Features
 
 - Scheduled messages
